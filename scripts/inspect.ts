@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createCanvas, loadImage, type Image } from '@napi-rs/canvas'
 import type { Clip, MediaInfo, Plan, Rect, Word } from './types.ts'
 import { font } from './draw.ts'
-import { cropRect } from './layout.ts'
+import { cropRect, MAX_SECONDS } from './layout.ts'
 import { toLines } from './transcript.ts'
 import { pool, probe, run } from './util.ts'
 
@@ -37,6 +37,8 @@ export async function inspect({ clips, video, folder }: Plan, zoom: Rect = { x: 
   for (const { clip, outDir, shots, samples } of jobs) {
     console.log(`\nClip ${clip.number} · ${clip.title} (${clip.start}-${clip.end}s) · ${shots.length} plano(s)`)
     console.log(context(clip, video.words))
+    const over = tooLong(clip)
+    if (over) console.log(over)
     shots.forEach((s, i) => console.log(`  plano ${i + 1}: from ${s.from.toFixed(3)} (${(s.to - s.from).toFixed(1)}s)`))
     const own = frames.splice(0, samples.length)
     for (let i = 0; i < samples.length; i += PER_SHEET) {
@@ -45,6 +47,14 @@ export async function inspect({ clips, video, folder }: Plan, zoom: Rect = { x: 
       console.log(`  lamina: ${file}`)
     }
   }
+}
+
+/** Aviso si el corte pasa del maximo; `render` lo rechaza, salvo que `cut` y pausas recortadas lo dejen en 30s. */
+export function tooLong(clip: Pick<Clip, 'start' | 'end'>): string | undefined {
+  const extra = clip.end - clip.start - MAX_SECONDS
+  return extra > 0.001
+    ? `  AVISO: dura ${(clip.end - clip.start).toFixed(1)}s y el maximo son ${MAX_SECONDS}s: sobran ${extra.toFixed(1)}s. Acerca "start" y "end" al remate, quita relleno con "cut" o elige otro momento.`
+    : undefined
 }
 
 /** Lo que se dice justo fuera del corte: ahi suele estar el mensaje que da pie al momento. */

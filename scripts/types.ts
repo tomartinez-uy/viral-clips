@@ -43,6 +43,12 @@ export interface ClipInput {
   cam?: Rect
   content?: Rect
   shots?: ShotInput[]
+  /** Tramos del video original que no se tocan al recortar pausas (pausas comicas, reacciones mudas). */
+  keep?: { from: Time; to: Time }[]
+  /** false: no recorta las pausas muertas de este clip. */
+  pauses?: boolean
+  /** Corte seco a un plano mas cerrado durante el tramo; `scale` de 1.05 a 1.3 (1.15 por defecto); `focusX`, donde esta la cara. */
+  punch?: { from: Time; to: Time; scale?: number; focusX?: number }[]
 }
 export interface ShotInput {
   from?: Time
@@ -68,13 +74,18 @@ export interface Clip {
   shots: Shot[]
   /** undefined: nadie indico si el clip depende de un mensaje. */
   message?: Span | false
+  keep: Span[]
+  pauses: boolean
+  punch: Punch[]
 }
 export interface Span { start: number; end: number }
+export interface Punch extends Span { scale: number; focusX?: number }
+/** `zoom` (1.05-1.3) solo lo ponen los punch: el plano se cierra durante ese tramo. */
 export type Shot = { from: number } & (
-  | { layout: 'crop'; focusX: number; captionY: number; pan: boolean }
+  | { layout: 'crop'; focusX: number; captionY: number; pan: boolean; zoom?: number }
   | { layout: 'fit'; content: Rect }
   | { layout: 'cut' }
-  | { layout: 'split'; cam: Rect; content: Rect }
+  | { layout: 'split'; cam: Rect; content: Rect; zoom?: number; zoomX?: number }
 )
 /** Plano que se ve en el clip final (todos menos `cut`). */
 export type VisibleShot = Exclude<Shot, { layout: 'cut' }>

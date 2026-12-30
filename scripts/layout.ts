@@ -2,6 +2,8 @@ import type { Clip, MediaInfo, Rect, VisibleShot, Word } from './types.ts'
 
 export const WIDTH = 1080
 export const HEIGHT = 1920
+/** Duracion maxima del clip final: tras `cut` y pausas recortadas. */
+export const MAX_SECONDS = 30
 
 /**
  * Margenes que tapa la interfaz, tomando el mas estricto de cada lado entre Reels, Shorts y TikTok.
@@ -20,6 +22,8 @@ const MIN_CAM_HEIGHT = 576
 /** En `fit` la imagen acaba donde empiezan los subtitulos, que terminan en el borde de la zona segura. */
 const FIT_BOTTOM = SAFE.bottom - CAPTION_HEIGHT
 
+/** En un punch el plano se cierra sobre la persona, algo por encima del centro para no cortar la cabeza. */
+const PUNCH_ANCHOR = 0.35
 const PAN_SECONDS = 0.8
 const even = (n: number) => Math.round(n / 2) * 2
 
@@ -45,21 +49,24 @@ export function captionCenter(info: Source, shot: VisibleShot): number {
 export interface Segment { shot: VisibleShot; start: number; end: number; at: number }
 
 /** Coloca en el clip final los planos visibles, saltando los `cut`. */
-export function timeline(info: Pick<Source, 'fps'>, clip: Pick<Clip, 'start' | 'end' | 'shots'>): { segments: Segment[]; duration: number } {
+export function timeline(info: Pick<Source, 'fps'>, clip: Pick<Clip, 'start' | 'end' | 'shots'>): { segments: Segment[]; duration: number; seconds: number } {
   // Medio fotograma de margen para que el corte caiga justo en el cambio de plano.
   const starts = clip.shots.map((s, i) => (i === 0 ? 0 : Math.max(0, s.from - clip.start - 0.5 / info.fps)))
-  const segments: Segment[] = []
+  const main = clip.shots.flatMap((shot, i) => (shot.layout === 'cut' ? [] : [{ shot, start: starts[i], end: starts[i + 1] ?? clip.end - clip.start }]))
   let at = 0
-  clip.shots.forEach((shot, i) => {
-    if (shot.layout === 'cut') return
-    const start = starts[i]
-    const end = starts[i + 1] ?? clip.end - clip.start
+  const segments = main.flatMap((s): Segment[] => {
     // Se alinea a fotogramas enteros para que imagen, audio y subtitulos sumen lo mismo.
-    const frames = Math.max(1, Math.ceil(end * info.fps - 1e-6) - Math.ceil(start * info.fps - 1e-6))
-    segments.push({ shot, start, end, at })
+    const frames = Math.ceil(s.end * info.fps - 1e-6) - Math.ceil(s.start * info.fps - 1e-6)
+    // Un tramo mas corto que un fotograma (un punch pegado a un cambio de plano) no contiene ninguno.
+    if (frames < 1) return []
+    const placed = { ...s, at }
     at += frames / info.fps
+    return [placed]
   })
-  return { segments, duration: at }
+  const seconds = segments.reduce((n, s) => n + s.end - s.start, 0)
+  // Un clip de justo MAX_SECONDS no puede pasarse por redondear a fotogramas (29.97 fps).
+  const duration = seconds <= MAX_SECONDS + 0.001 ? Math.min(at, Math.floor(MAX_SECONDS * info.fps + 1e-6) / info.fps) : at
+  return { segments, duration, seconds }
 }
 
 /** Pasa las palabras al tiempo del clip final y descarta las que caen en un tramo eliminado. */
@@ -104,16 +111,26 @@ export function audioFilters(segments: Segment[]): string[] {
   ]
 }
 
+/** Ventana mas cerrada alrededor de `focusX` (o del centro) sin salir de la zona; arriba queda menos margen que abajo. */
+export function zoomRect(r: Rect, zoom = 1, focusX = r.x + r.w / 2): Rect {
+  if (zoom <= 1) return r
+  const w = r.w / zoom
+  const h = r.h / zoom
+  return { x: Math.min(r.x + r.w - w, Math.max(r.x, focusX - w / 2)), y: r.y + (r.h - h) * PUNCH_ANCHOR, w, h }
+}
+
 function shotFilters(info: Source, shot: VisibleShot, previous: VisibleShot | undefined, i: number): string[] {
   if (shot.layout === 'crop') {
-    const w = Math.min(info.width, even((info.height * WIDTH) / HEIGHT))
+    const zoom = shot.zoom ?? 1
+    const full = Math.min(info.width, even((info.height * WIDTH) / HEIGHT))
+    const w = zoom > 1 ? even(full / zoom) : full
     const h = Math.min(info.height, even((w * HEIGHT) / WIDTH))
     const x = (s: { focusX: number }) => Math.round(Math.min(info.width - w, Math.max(0, s.focusX * info.width - w / 2)))
     const to = x(shot)
     // Con `pan`, la camara se desliza desde el foco anterior en vez de saltar.
     const from = shot.pan && previous?.layout === 'crop' ? x(previous) : to
     const expr = from === to ? to : `${from}+(${to - from})*min(1,t/${PAN_SECONDS})`
-    return [`[t${i}]crop=${w}:${h}:x='${expr}':y=(ih-oh)/2,scale=${WIDTH}:${HEIGHT}:flags=lanczos,setsar=1[o${i}]`]
+    return [`[t${i}]crop=${w}:${h}:x='${expr}':y=${zoom > 1 ? `(ih-oh)*${PUNCH_ANCHOR}` : '(ih-oh)/2'},scale=${WIDTH}:${HEIGHT}:flags=lanczos,setsar=1[o${i}]`]
   }
   const background = `scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=14,eq=brightness=-0.15,scale=${WIDTH}:${HEIGHT},setsar=1`
   const contain = (h: number) => `scale=${WIDTH}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1`
@@ -130,7 +147,7 @@ function shotFilters(info: Source, shot: VisibleShot, previous: VisibleShot | un
     `[t${i}]split=3[bg${i}][c${i}][k${i}]`,
     `[bg${i}]${background}[b${i}]`,
     // La persona llena su panel; si sobra alto se recorta mas por abajo que por la cabeza.
-    `[c${i}]${cropRect(info, shot.cam)},scale=${WIDTH}:${cam}:force_original_aspect_ratio=increase:flags=lanczos,crop=${WIDTH}:${cam}:(iw-ow)/2:(ih-oh)*0.3,setsar=1[p${i}]`,
+    `[c${i}]${cropRect(info, zoomRect(shot.cam, shot.zoom, shot.zoomX))},scale=${WIDTH}:${cam}:force_original_aspect_ratio=increase:flags=lanczos,crop=${WIDTH}:${cam}:(iw-ow)/2:(ih-oh)*0.3,setsar=1[p${i}]`,
     `[k${i}]${cropRect(info, shot.content)},${contain(contentHeight)}[q${i}]`,
     `[b${i}][p${i}]overlay=0:0[r${i}]`,
     `[r${i}][q${i}]overlay=(W-w)/2:${contentTop}+(${contentHeight}-h)/2[o${i}]`,

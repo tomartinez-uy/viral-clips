@@ -9,8 +9,10 @@ import { groupWords, heatPeaks, parseJson3, snap } from '../scripts/transcript.t
 import { pickTrack } from '../scripts/fetch.ts'
 import { normalizeClip, replaceWord } from '../scripts/plan.ts'
 import { captionFrames, displayText } from '../scripts/draw.ts'
-import { CAPTION_HEIGHT, captionCenter, layoutFilters, SAFE, splitGeometry, timeline, visibleWords } from '../scripts/layout.ts'
-import { context, pickCuts } from '../scripts/inspect.ts'
+import { CAPTION_HEIGHT, captionCenter, layoutFilters, MAX_SECONDS, SAFE, splitGeometry, timeline, visibleWords } from '../scripts/layout.ts'
+import { deadPauses, editClip, longestStill, parseSilences, subtract } from '../scripts/edit.ts'
+import { tooLong } from '../scripts/render.ts'
+import { context, pickCuts, tooLong as inspectWarning } from '../scripts/inspect.ts'
 import type { Shot, VisibleShot } from '../scripts/types.ts'
 import { pool, slugify, toSeconds } from '../scripts/util.ts'
 import { mergeWords, parseWhisper } from '../scripts/whisper.ts'
@@ -266,4 +268,144 @@ test('pool respeta el limite, el orden y termina todo aunque algo falle', async 
   assert.equal(most, 2)
   await assert.rejects(pool([1, 6, 7], 2, task), /uno/)
   assert.ok(done.includes(7))
+})
+
+// Habla continua: una palabra por segundo de 10 a 40 s, para clips largos.
+const talk = Array.from({ length: 30 }, (_, i) => ({ text: `p${i}`, start: 10 + i, end: 10.6 + i }))
+const long = { words: talk, duration: 60 }
+const standard = { format: 'standard' }
+const clipOf = (extra: object, plan: object = standard) => normalizeClip({ start: 10, end: 25, ...extra }, 0, long, plan)
+const info60 = { width: 1920, height: 1080, fps: 60, fpsArg: '60/1' }
+
+test('limite duro: cuenta la duracion final, con cut, y el error lista cada clip', () => {
+  const crop = { layout: 'crop' as const, captionY: 0.5, pan: false, focusX: 0.5 }
+  const make = (end: number, shots: Shot[] = [{ from: 0, ...crop }]) => timeline({ fps: 60 }, { start: 0, end, shots })
+  assert.equal(make(30).duration, 30)
+  assert.ok(make(30).seconds <= MAX_SECONDS)
+  assert.ok(make(30.5).seconds > MAX_SECONDS)
+  // Un cut baja la duracion final.
+  assert.equal(make(35, [{ from: 0, ...crop }, { from: 10, layout: 'cut' }, { from: 15, ...crop }]).seconds, 30)
+  // A 29.97 fps un clip de justo 30 s no redondea por encima de 30.
+  const ntsc = timeline({ fps: 30000 / 1001 }, { start: 0, end: 30, shots: [{ from: 0, ...crop }] })
+  assert.ok(ntsc.duration <= 30 && ntsc.duration > 29.9)
+  const clip = clipOf({})
+  const text = tooLong([{ original: { ...clip, number: 2, title: 'largo' }, seconds: 38.8 }, { original: { ...clip, number: 4, title: 'otro' }, seconds: 31 }])
+  assert.match(text, /Clip 2 "largo": 38\.8s, sobran 8\.8s/)
+  assert.match(text, /Clip 4 "otro": 31\.0s, sobran 1\.0s/)
+  assert.match(text, /No se ha generado nada/)
+  assert.match(text, /"cut"/)
+  assert.match(inspectWarning({ start: 10, end: 42 }) ?? '', /dura 32\.0s.*sobran 2\.0s/)
+  assert.equal(inspectWarning({ start: 10, end: 40 }), undefined)
+})
+
+test('pausas: solo silencio real sin palabras, con margen y restos de al menos 0.7 s', () => {
+  const log = 'silence_start: 1.5\nsilence_end: 3.2 | silence_duration: 1.7\nsilence_start: 8.1\n'
+  assert.deepEqual(parseSilences(log, { start: 10, end: 20 }), [{ start: 11.5, end: 13.2 }, { start: 18.1, end: 20 }])
+  assert.deepEqual(subtract([{ start: 0, end: 10 }], [{ start: 2, end: 3 }, { start: 8, end: 12 }]), [{ start: 0, end: 2 }, { start: 3, end: 8 }])
+  const base = { words: [{ text: 'a', start: 10, end: 10.5 }], keep: [], message: undefined }
+  const dead = (extra: object, quiet = [{ start: 10.5, end: 13 }]) => deadPauses({ ...base, ...extra }, quiet, [])
+  const [pause] = dead({})
+  assert.ok(Math.abs(pause.start - 10.65) < 1e-9 && Math.abs(pause.end - 12.85) < 1e-9)
+  // Un resto de menos de 0.7 s no se toca.
+  assert.deepEqual(dead({}, [{ start: 10.5, end: 11.1 }]), [])
+  // Las palabras nunca se pierden, ni siquiera dentro del silencio detectado.
+  const spoken = { words: [...base.words, { text: 'b', start: 11.4, end: 11.9 }] }
+  assert.deepEqual(dead(spoken).map((p) => [p.start, p.end]), [[10.65, 11.25], [12.05, 12.85]])
+  // message y keep se respetan.
+  assert.deepEqual(dead({ message: { start: 10.4, end: 13.5 } }), [])
+  assert.deepEqual(dead({ keep: [{ start: 11, end: 12 }] }).map((p) => [p.start, p.end]), [[12.15, 12.85]])
+  assert.deepEqual(deadPauses({ ...base }, [{ start: 10.5, end: 13 }], [{ start: 10.4, end: 13.5 }]), [])
+})
+
+test('pausas: se cortan de los planos y el plano sigue donde estaba sin paneo', () => {
+  // Palabras con huecos largos entre ellas: ahi puede haber pausas muertas.
+  const sparse = { words: [10, 14, 20, 24].map((t, i) => ({ text: `g${i}`, start: t, end: t + 0.5 })), duration: 60 }
+  const make = (extra: object = {}) => normalizeClip({ start: 10, end: 24.5, ...extra }, 0, sparse, standard)
+  const quiet = [{ start: 10.5, end: 14 }, { start: 15, end: 15.5 }]
+  const clip = make({ shots: [{ focusX: 0.3 }, { from: 12, focusX: 0.7, pan: true }] })
+  const { clip: edited, pauses } = editClip(clip, quiet)
+  assert.deepEqual(pauses.map((p) => [p.start, p.end]), [[10.65, 13.85]])
+  // El cut cruza el cambio de plano de las 12 s y el plano sigue despues sin paneo.
+  assert.deepEqual(edited.shots.map((s) => [s.layout, s.from]), [['crop', clip.start], ['cut', 10.65], ['crop', 13.85]])
+  const resumed = edited.shots[2]
+  assert.ok(resumed.layout === 'crop' && resumed.focusX === 0.7 && !resumed.pan)
+  // El clip original no cambia: sirve para informar de los cut manuales.
+  assert.equal(clip.shots.length, 2)
+  const { duration } = timeline({ fps: 60 }, edited)
+  assert.ok(Math.abs(duration - (edited.end - edited.start - 3.2)) < 0.02)
+  // Con "pauses": false no se recorta nada.
+  assert.equal(editClip(make({ pauses: false }), quiet).pauses.length, 0)
+  // Un silencio que cruza un cut manual no se cuenta dos veces.
+  const manual = make({ shots: [{}, { from: 12, layout: 'cut' }, { from: 13 }] })
+  assert.deepEqual(editClip(manual, quiet).pauses.map((p) => [p.start, p.end]), [[10.65, 11.85], [13.15, 13.85]])
+  // Un tramo "keep" y el mensaje se respetan.
+  assert.equal(editClip(make({ keep: [{ from: 11, to: 13.5 }] }), quiet).pauses.length, 0)
+  assert.equal(editClip(make({ message: { from: 10.3, to: 13.9 } }), quiet).pauses.length, 0)
+})
+
+test('punch: cierra el plano en crop y solo el panel cam en split', () => {
+  const crop = clipOf({ punch: [{ from: 14, to: 16 }, { from: 18, to: 19, scale: 1.3 }] })
+  assert.deepEqual(crop.punch.map((p) => p.scale), [1.15, 1.3])
+  const { clip } = editClip(crop, [])
+  assert.deepEqual(clip.shots.map((s) => [s.from, s.layout === 'crop' ? s.zoom : 0]), [[crop.start, undefined], [14, 1.15], [16, undefined], [18, 1.3], [19, undefined]])
+  const graph = layoutFilters(info60, timeline(info60, clip).segments).join(';')
+  assert.match(graph, /crop=608:1080:x='656':y=\(ih-oh\)\/2/)
+  assert.match(graph, /crop=528:938:x='696':y=\(ih-oh\)\*0\.35/)
+  assert.match(graph, /crop=468:832/)
+  // En split, content no cambia: solo la ventana de cam.
+  const split = clipOf({ format: 'reaction', cam, punch: [{ from: 14, to: 16 }] }, { format: 'reaction' })
+  const filters = layoutFilters(info60, timeline(info60, editClip(split, []).clip).segments)
+  const [plain, closer] = [filters.filter((f) => /^\[c0\]/.test(f))[0], filters.filter((f) => /^\[c1\]/.test(f))[0]]
+  assert.match(plain, /crop=440:432:0:324,/)
+  assert.match(closer, /crop=384:374:29:344,/)
+  const content = filters.filter((f) => /^\[k\d\]/.test(f)).map((f) => f.split(',')[0])
+  assert.equal(content[0].slice(4), content[1].slice(4))
+})
+
+test('punch: valida escala, tramos y planos donde no cabe', () => {
+  const bad = (punch: object[], extra: object = {}, plan: object = standard) => () => clipOf({ punch, ...extra }, plan)
+  assert.throws(bad([{ from: 14, to: 16, scale: 1.4 }]), /entre 1\.05 y 1\.3/)
+  assert.throws(bad([{ from: 14, to: 16, scale: 1.01 }]), /scale/)
+  assert.throws(bad([{ from: 16, to: 14 }]), /mayor/)
+  assert.throws(bad([{ from: 14, to: 20 }, { from: 19, to: 21 }]), /solapar/)
+  assert.throws(bad([{ from: 5, to: 12 }]), /dentro del clip/)
+  assert.throws(bad([{ from: 20, to: 30 }]), /dentro del clip/)
+  // En fit recortaria texto o personas.
+  assert.throws(bad([{ from: 14, to: 16 }], { shots: [{}, { from: 13, layout: 'fit' }] }), /"fit".*recortaria/)
+  assert.throws(bad([{ from: 14, to: 16 }], { layout: 'fit' }), /fit/)
+  // Un tramo que cae en un cut no se ve: error solo si queda entero dentro.
+  const cutting = [{}, { from: 14, layout: 'cut' }, { from: 18 }]
+  assert.throws(bad([{ from: 15, to: 17 }], { shots: cutting }), /cut/)
+  assert.doesNotThrow(bad([{ from: 13, to: 16 }], { shots: cutting }))
+  assert.deepEqual(editClip(bad([{ from: 13, to: 16 }], { shots: cutting })(), []).clip.shots.map((s) => [s.layout, s.from]), [['crop', 9.85], ['crop', 13], ['cut', 14], ['crop', 18]])
+})
+
+test('tramo mas largo sin cambio visual: cuenta planos y cortes del video', () => {
+  const crop = { layout: 'crop' as const, captionY: 0.5, pan: false, focusX: 0.5 }
+  const { segments, duration } = timeline({ fps: 25 }, { start: 100, end: 110, shots: [{ from: 100, ...crop }, { from: 104, ...crop, zoom: 1.15 }] })
+  const still = longestStill(segments, duration, 100, [108])
+  assert.deepEqual([still.from, still.to].map((n) => Math.round(n)), [4, 8])
+  const none = longestStill(segments, duration, 100, [])
+  assert.ok(Math.abs(none.to - none.from - 6.02) < 0.05)
+})
+
+test('punch: sigue a la cara y no deja tramos vacios junto a un cambio de plano', () => {
+  const info = { width: 1920, height: 1080, fps: 30, fpsArg: '30' }
+  const make = (extra: object) => {
+    const clip = normalizeClip({ start: 10, end: 18, cam, ...extra }, 0, video, { format: 'reaction' })
+    return timeline(info, editClip(clip, []).clip)
+  }
+  const graph = layoutFilters(info, make({ punch: [{ from: 12, to: 13, scale: 1.25, focusX: 0.2 }] }).segments).join(';')
+  // cam ocupa 0-0.23: la ventana de 0.184 se pega al borde derecho.
+  assert.match(graph, /crop=352:344:88:/)
+  assert.throws(() => make({ punch: [{ from: 12, to: 13, focusX: 400 }] }), /focusX/)
+  const plain = make({ shots: [{}, { from: 14 }] })
+  const close = make({ shots: [{}, { from: 14 }], punch: [{ from: 14.01, to: 15 }] })
+  assert.ok(Math.abs(close.duration - plain.duration) < 1e-6)
+  assert.ok(close.segments.every((s) => s.end - s.start > 0.02))
+  // El primer plano puede declararse un poco antes o despues del inicio ajustado.
+  for (const from of [9, 10.5]) {
+    const first = make({ shots: [{ from }], punch: [{ from: 10, to: 11 }] }).segments[0]
+    assert.ok(first.shot.layout === 'split' && first.shot.zoom === 1.15 && first.start === 0)
+  }
 })
