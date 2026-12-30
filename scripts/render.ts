@@ -7,7 +7,8 @@ import type { Clip, MediaInfo, Plan, Span } from './types.ts'
 import { recordRendered } from './folder.ts'
 import { captionFrames, STRIP } from './draw.ts'
 import { sceneCuts } from './inspect.ts'
-import { audioFilters, captionCenter, cropRect, layoutFilters, SAFE, stepExpr, timeline, visibleWords, WIDTH, type Segment } from './layout.ts'
+import { audioFilters, captionCenter, cropRect, layoutFilters, MAX_SECONDS, SAFE, stepExpr, timeline, visibleWords, WIDTH, type Segment } from './layout.ts'
+import { editClip, longestStill, silences } from './edit.ts'
 import { cutSpans } from './plan.ts'
 import { pool, probe, run } from './util.ts'
 import { isCensored } from './whisper.ts'
@@ -18,13 +19,20 @@ const JOBS = Math.min(4, Math.max(1, Math.floor(availableParallelism() / 3)))
 export async function render({ clips, style, video, folder, numbers }: Plan): Promise<void> {
   const { source, clips: outDir, review: reviewDir } = folder
   const info = await probe(source)
+  // La edicion de todos los clips se calcula antes de codificar ninguno: si uno se pasa de MAX_SECONDS no se genera nada.
+  const jobs = await pool(clips, JOBS, async (clip) => {
+    const quiet = info.hasAudio && clip.pauses ? await silences(source, clip) : []
+    const edit = editClip(clip, quiet)
+    return { original: clip, ...edit, ...timeline(info, edit.clip) }
+  })
+  const over = jobs.filter((j) => j.seconds > MAX_SECONDS + 0.001)
+  if (over.length) throw new Error(tooLong(over))
   await mkdir(outDir, { recursive: true })
   await mkdir(reviewDir, { recursive: true })
   let recorded = Promise.resolve()
-  await pool(clips, JOBS, async (clip) => {
+  await pool(jobs, JOBS, async ({ clip, original, pauses, segments, duration }) => {
     const file = path.join(outDir, `${clip.name}.mp4`)
     const partial = path.join(folder.work, `${clip.id}.part.mp4`)
-    const { segments, duration } = timeline(info, clip)
     const words = visibleWords(clip, segments)
     const encode = async () => {
       try {
@@ -44,18 +52,30 @@ export async function render({ clips, style, video, folder, numbers }: Plan): Pr
       recorded = record.catch(() => {})
       await record
     }
-    const [, jumps] = await Promise.all([encode(), camCuts(source, info, clip)])
+    const [, jumps, scenes] = await Promise.all([encode(), camCuts(source, info, original), sceneCuts(source, original)])
     const review = path.join(reviewDir, `${clip.id}.jpg`)
     await reviewSheet(file, segments, duration, info, review)
+    const still = longestStill(segments, duration, clip.start, scenes)
     console.log([
       `Clip ${clip.number}: ${file} (${duration.toFixed(1)}s)`,
       `  revision: ${review}`,
-      ...cutSpans(clip).map((s) => `  "cut" ${s.start.toFixed(1)}-${s.end.toFixed(1)}s quito: ${shorten(textIn(clip, s))}`),
+      ...cutSpans(original).map((s) => `  "cut" ${s.start.toFixed(1)}-${s.end.toFixed(1)}s quito: ${shorten(textIn(clip, s))}`),
+      ...pauses.map((p) => `  pausa recortada en ${p.start.toFixed(1)}s del video: quito ${(p.end - p.start).toFixed(1)}s`),
+      `  tramo mas largo sin cambio visual: ${(still.to - still.from).toFixed(1)}s (de ${still.from.toFixed(1)} a ${still.to.toFixed(1)}s)`,
       ...jumps.map((t) => `  AVISO: la imagen de "cam" cambia de golpe en ${t.toFixed(2)}s. Comprueba que la persona sigue ahi.`),
       ...(words.some(isCensored) ? ['  AVISO: quedan palabras ocultas por YouTube (****). Comprueba whisper con "doctor" y repite "fetch".'] : []),
     ].join('\n'))
   })
   console.log(`\n${clips.length} clip(s) de "${video.title}" en ${outDir}`)
+}
+
+/** Un solo error con todos los clips que se pasan; no se recorta nada solo porque se perderia el remate. */
+export function tooLong(over: { original: Clip; seconds: number }[]): string {
+  return [
+    `Los clips no pueden pasar de ${MAX_SECONDS}s (tras cut y pausas recortadas). No se ha generado nada:`,
+    ...over.map(({ original: clip, seconds }) => `  Clip ${clip.number} "${clip.title}": ${seconds.toFixed(1)}s, sobran ${(seconds - MAX_SECONDS).toFixed(1)}s`),
+    'Arreglalo sin perder el remate: acerca "start" y "end" al remate, quita relleno con "cut", o elige otro momento. render no recorta por su cuenta.',
+  ].join('\n')
 }
 
 const textIn = (clip: Clip, { start, end }: Span) => clip.words.filter((w) => w.start >= start - 0.01 && w.start < end).map((w) => w.text).join(' ') || '(sin palabras)'

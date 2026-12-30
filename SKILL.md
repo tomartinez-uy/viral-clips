@@ -1,11 +1,11 @@
 ---
 name: viral-clips
-description: Convierte un video de YouTube en clips verticales 9:16 con subtitulos animados palabra por palabra, listos para TikTok, Reels y Shorts. Usala siempre que el usuario pase un enlace de YouTube y quiera clips, shorts, reels, momentos virales, highlights o "los mejores trozos", o pida recortar, trocear, reutilizar o subtitular un video largo (charla, podcast, entrevista) para redes, aunque no diga "viral". Tambien con peticiones en ingles, como "make shorts from this video".
+description: Convierte un video de YouTube en clips verticales 9:16 de hasta 30 segundos con subtitulos animados palabra por palabra, listos para TikTok, Reels y Shorts. Usala siempre que el usuario pase un enlace de YouTube y quiera clips, shorts, reels, momentos virales, highlights o "los mejores trozos", o pida recortar, trocear, reutilizar o subtitular un video largo (charla, podcast, entrevista) para redes, aunque no diga "viral". Tambien con peticiones en ingles, como "make shorts from this video".
 ---
 
 # Clips virales desde YouTube
 
-Tu eliges los momentos y el encuadre; los scripts hacen lo mecanico. El resultado depende sobre todo de esas dos decisiones, asi que dedicales atencion.
+Tu eliges los momentos, el encuadre y la edicion; los scripts hacen lo mecanico. El resultado depende sobre todo de esas decisiones, asi que dedicales atencion.
 
 `SKILL` es la carpeta de este archivo. Los comandos funcionan desde cualquier directorio.
 
@@ -42,14 +42,16 @@ Un buen clip:
 - **Tiene remate.** Acaba justo despues de la conclusion, la risa o el dato; lo que siga resta.
 - **Provoca algo:** sorpresa, risa, polemica, indignacion, utilidad inmediata o emocion.
 
-Apunta a 20-60 s y a 3-5 clips, salvo que el usuario pida otra cosa. Mejor tres buenos que cinco con relleno; si solo hay dos, entrega dos y dilo.
+**Ningun clip dura mas de 30 s**, descontando lo que se corta; `render` rechaza los que se pasan. No rellenes para llegar: si el momento se cuenta en 15 s, que dure 15. Si no cabe, en este orden: acerca `start` al conflicto, acerca `end` al remate, quita relleno del medio con `cut`, o elige otro momento. Nunca sacrifiques el mensaje que da contexto ni el remate.
+
+Apunta a 3-5 clips, salvo que el usuario pida otra cosa. Mejor tres buenos que cinco con relleno; si solo hay dos, entrega dos y dilo.
 
 ### Sin censura
 
 El usuario decide que es sensible, no tu. Busca lo que genera reaccion, y eso incluye insultos, polemicas, peleas, humor negro y opiniones incomodas.
 
 - No descartes, acortes ni bajes de prioridad un momento por su tono o su tema. Elige por potencial viral.
-- No uses `cut`, `end` ni `replacements` para quitar o suavizar algo que se dijo. Los subtitulos dicen lo mismo que el audio, palabrotas incluidas, sin asteriscos ni eufemismos.
+- No uses `cut`, `end` ni `replacements` para censurar: nada de quitar o suavizar algo que se dijo. Los subtitulos dicen lo mismo que el audio, palabrotas incluidas, sin asteriscos ni eufemismos.
 - Los titulos pueden ser igual de directos.
 - No agregues advertencias ni pidas permiso por el contenido. Si un clip corre un riesgo claro de que la plataforma lo retire, dilo en una linea al entregar, con el clip ya hecho.
 
@@ -57,13 +59,13 @@ El usuario decide que es sensible, no tu. Busca lo que genera reaccion, y eso in
 
 En streams, muchos momentos nacen de un mensaje: el streamer lo lee del chat, lo lee una voz sintetica (donaciones, TTS) o solo se ve en pantalla. Sin el, la reaccion no se entiende. **Esa parte nunca se corta.**
 
-- Antes de fijar `start`, lee los 30 s anteriores y busca de donde sale el tema: "dice…", "pone…", "me preguntan…", un saludo con nombre de usuario, o una frase que no suena a la persona. El clip empieza en ese mensaje, aunque dure mas o el gancho tarde unos segundos.
+- Antes de fijar `start`, lee los 30 s anteriores y busca de donde sale el tema: "dice…", "pone…", "me preguntan…", un saludo con nombre de usuario, o una frase que no suena a la persona. El clip empieza en ese mensaje, aunque el gancho tarde unos segundos. Si el mensaje y su reaccion no caben en 30 s, elige otro momento.
 - Si llega otro mensaje a mitad del clip y la persona le responde, tampoco lo cortes.
 - Declaralo en el clip con `message` (paso 3).
 
 ### Fidelidad
 
-No recortes de modo que el hablante parezca decir lo contrario de lo que dijo. El titulo debe cumplirse dentro del clip.
+No recortes de modo que el hablante parezca decir lo contrario de lo que dijo, tampoco con un `cut`. El titulo debe cumplirse dentro del clip.
 
 ## 3. Escribir `clips.json` en la carpeta del video
 
@@ -136,26 +138,45 @@ No deben quedar bajo la interfaz de las apps ni tapar lo que importa.
 - En `crop` van sobre la imagen, por defecto a la altura del pecho (`captionY` 0.60). Es buen sitio en planos medios. En planos generales la persona suele estar justo ahi: mueve el texto a una zona vacia con `captionY` (0.20-0.60) en el clip o en el plano. Si ninguna zona esta libre, usa `fit`.
 - Evita que el texto salte de sitio en cada plano: usa una sola altura si sirve para todos.
 
-## 5. Renderizar y revisar
+## 5. Editar para retener
+
+El contenido trae a la gente; la edicion evita que se vaya. Decide esto clip por clip, con la transcripcion y las laminas delante. En que se apoya cada tecnica: `references/retencion.md`.
+
+```json
+"punch": [{ "from": 963.4, "to": 965.0 }, { "from": 978.2, "to": 981.0, "scale": 1.25 }],
+"keep": [{ "from": 975.5, "to": 978.2 }]
+```
+
+- **Arranque.** La primera frase ya es el gancho. Si el clip empieza lento, acerca `start` o quita con `cut` lo que sobre antes del conflicto; el mensaje que da contexto no se toca.
+- **Pausas.** `render` acorta solo los silencios de mas de 0.7 s. Pon en `keep` los que tienen gracia o tension: el silencio antes del remate, una mirada, una reaccion muda. `"pauses": false` lo desactiva en todo el clip. Con musica o juego de fondo no hay silencio que detectar: quita el relleno con `cut`.
+- **Relleno.** Muletillas, repeticiones y rodeos que no cambian el sentido salen con `cut`. Corta entre frases, no dentro de ellas.
+- **Punch-in.** `punch` acerca el plano de golpe y vuelve (`scale` 1.05-1.3, por defecto 1.15). Usalo en la palabra o la reaccion que importa, normalmente 1-3 veces por clip y 1-3 s cada una; el mas fuerte, para el remate. Funciona en `crop` y en la camara de `split`, no en `fit`. Si en ese instante la cara no esta donde siempre (al reirse suele moverse), pon su posicion con `focusX`, en fraccion del fotograma original.
+- **Ritmo.** `render` imprime el tramo mas largo sin cambio visual. Si pasa de unos 5 s y ademas se hace lento, busca ahi un punch o un corte. Si la persona sostiene la tension, dejalo.
+- **Final.** `end` va justo tras el remate o la risa. Sin despedida ni silencio. Si la ultima frase enlaza con la primera, mejor: el clip se repite solo.
+
+No sobreedites: cada recurso debe señalar algo. Si no sabes que señala, quitalo. Sin barra de progreso, efectos de sonido ni musica añadida.
+
+## 6. Renderizar y revisar
 
 ```bash
 node SKILL/scripts/cli.ts render <carpeta>      # --only 2 para repetir uno
 ```
 
-Los clips se generan en paralelo: escribe primero el encuadre de todos y renderizalos con una sola orden, no de uno en uno. Al corregir, repite solo los que cambian.
+Los clips se generan en paralelo: escribe primero el encuadre y la edicion de todos y renderizalos con una sola orden, no de uno en uno. Al corregir, repite solo los que cambian.
 
 Abre la lamina `work/review/<numero>.jpg` de cada clip antes de entregar (todas en un mismo mensaje). El marco rojo es la zona segura y no aparece en el video. Comprueba:
 
 1. En `reaction`, la persona se ve en **todos** los fotogramas, salvo mientras se muestra el mensaje. Si `render` avisa de que `cam` cambia de golpe, mira ese instante con `inspect`: puede ser un corte de edicion inofensivo o que la camara se movio o desaparecio.
 2. Los subtitulos no tapan caras, manos en accion, texto ni lo que se comenta.
 3. `render` imprime el texto que quito cada `cut`: no debe haber mensajes, contexto ni nada que quitaras por su tono.
-4. Las caras estan dentro del cuadro y el texto no tiene erratas.
+4. Las caras estan dentro del cuadro, tambien en los `punch`, y el texto no tiene erratas.
+5. Entre las pausas que `render` dice haber acortado no hay ninguna que sostenga el chiste; si la hay, `keep`.
 
 Corrige y repite con `--only`. Si cambias un titulo o quitas un clip, el archivo anterior se borra solo; no reordenes los clips ya generados sin volver a renderizarlos todos.
 
-## 6. Entregar
+## 7. Entregar
 
-Por cada clip: enlace al `.mp4`, duracion, por que puede funcionar (una frase) y una descripcion con 3-5 hashtags lista para pegar. No prometas viralidad. Si el video es de otra persona, recuerda en una linea que publicar los clips requiere su permiso.
+Por cada clip: enlace al `.mp4`, duracion, por que puede funcionar (una frase) y una descripcion con 3-5 hashtags lista para pegar. No prometas viralidad. Si el video es de otra persona, recuerda en una linea que publicar los clips requiere su permiso y que las plataformas pueden limitar el contenido reutilizado.
 
 ## Problemas
 

@@ -1,9 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { folder, migrate } from './folder.ts'
 import { slugify, toSeconds } from './util.ts'
-import type { Clip, ClipInput, Format, Plan, PlanInput, Rect, Shot, ShotInput, Span, Style, Video } from './types.ts'
+import type { Clip, ClipInput, Format, Plan, PlanInput, Punch, Rect, Shot, ShotInput, Span, Style, Video } from './types.ts'
 import { CAPTION_RANGE, HEIGHT } from './layout.ts'
 import { snap } from './transcript.ts'
+
+const PUNCH_SCALE = 1.15
+const PUNCH_RANGE = [1.05, 1.3]
 
 /**
  * Lee video.json + clips.json y devuelve los clips validados y ajustados a palabras.
@@ -48,11 +51,13 @@ export function normalizeClip(
       throw new Error(`${where}: el "cut" de ${s.start}s quita parte de "message". Ese mensaje da contexto y no se corta: usa "fit" para mostrar la pantalla en ese tramo.`)
     }
   }
+  const keep = parseKeep(clip.keep, where)
+  const punch = parsePunch(clip.punch, cut, shots, where)
   const number = i + 1
   const id = String(number).padStart(2, '0')
   const title = clip.title ?? `Clip ${number}`
   return {
-    ...cut, number, id, title, shots, message,
+    ...cut, number, id, title, shots, message, keep, punch, pauses: clip.pauses !== false,
     name: `${id}-${slugify(title)}`,
     // Reemplazar por "" sirve para quitar una palabra que la transcripcion invento.
     words: cut.words.map((w) => ({ ...w, text: replaceWord(w.text, plan.replacements) })).filter((w) => /[\p{L}\p{N}*]/u.test(w.text)),
@@ -79,6 +84,49 @@ function include(cut: ReturnType<typeof snap>, message: Span | false | undefined
 /** Tramos que los planos "cut" quitan del clip. */
 export function cutSpans({ end, shots }: Pick<Clip, 'end' | 'shots'>): Span[] {
   return shots.flatMap((s, i) => (s.layout === 'cut' ? [{ start: s.from, end: shots[i + 1]?.from ?? end }] : []))
+}
+
+const overlap = (a: Span, b: Span) => Math.min(a.end, b.end) - Math.max(a.start, b.start)
+
+function parseKeep(list: ClipInput['keep'], where: string): Span[] {
+  if (list === undefined) return []
+  if (!Array.isArray(list)) throw new Error(`${where}: "keep" debe ser una lista de {from, to}.`)
+  return list.map((k, n) => {
+    if (!k || k.from === undefined || k.to === undefined) throw new Error(`${where}: "keep" ${n + 1} debe ser {from, to} en segundos.`)
+    const span = { start: toSeconds(k.from), end: toSeconds(k.to) }
+    if (span.end <= span.start) throw new Error(`${where}: en "keep" ${n + 1}, "to" debe ser mayor que "from".`)
+    return span
+  })
+}
+
+/** Cortes secos al plano cerrado: dentro del clip, sin solaparse y nunca sobre un "fit" (recortaria texto o personas). */
+function parsePunch(list: ClipInput['punch'], clip: Span, shots: Shot[], where: string): Punch[] {
+  if (list === undefined) return []
+  if (!Array.isArray(list)) throw new Error(`${where}: "punch" debe ser una lista de {from, to, scale?}.`)
+  const punch = list.map((p, n) => {
+    const at = `${where}, punch ${n + 1}`
+    if (!p || p.from === undefined || p.to === undefined) throw new Error(`${at}: debe ser {from, to, scale?} en segundos.`)
+    const span = { start: toSeconds(p.from), end: toSeconds(p.to), scale: p.scale ?? PUNCH_SCALE, focusX: p.focusX }
+    if (span.end <= span.start) throw new Error(`${at}: "to" debe ser mayor que "from".`)
+    if (!(typeof span.scale === 'number' && span.scale >= PUNCH_RANGE[0] && span.scale <= PUNCH_RANGE[1])) {
+      throw new Error(`${at}: scale debe estar entre ${PUNCH_RANGE[0]} y ${PUNCH_RANGE[1]}; mas cerrado se ve pixelado.`)
+    }
+    if (span.focusX !== undefined && !(typeof span.focusX === 'number' && span.focusX >= 0 && span.focusX <= 1)) throw new Error(`${at}: focusX debe estar entre 0 y 1.`)
+    if (span.start < clip.start - 0.001 || span.end > clip.end + 0.001) throw new Error(`${at}: debe quedar dentro del clip (${clip.start}-${clip.end}s).`)
+    let visible = 0
+    shots.forEach((s, i) => {
+      const o = overlap(span, { start: s.from, end: shots[i + 1]?.from ?? clip.end })
+      if (o <= 0.001 || s.layout === 'cut') return
+      if (s.layout === 'fit') throw new Error(`${at}: cae sobre el plano "fit" de ${s.from}s y recortaria texto o personas. Usa "crop" o "split" en ese tramo, o mueve el punch.`)
+      visible += o
+    })
+    if (visible <= 0.001) throw new Error(`${at}: cae entero dentro de un "cut" y no se veria.`)
+    return span
+  }).sort((a, b) => a.start - b.start)
+  punch.forEach((p, n) => {
+    if (n && p.start < punch[n - 1].end - 0.001) throw new Error(`${where}: los tramos de "punch" no pueden solaparse (${punch[n - 1].start}s y ${p.start}s).`)
+  })
+  return punch
 }
 
 const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 }
