@@ -1,0 +1,22 @@
+{
+  "name": "viral-clips",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "doctor": "node scripts/cli.ts doctor",
+    "typecheck": "tsc",
+    "test": "tsc && node --test"
+  },
+  "dependencies": {
+    "@fontsource/montserrat": "^5.0.0",
+    "@napi-rs/canvas": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
