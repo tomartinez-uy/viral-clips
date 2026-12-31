@@ -13,20 +13,25 @@ const HELP = `Uso:
       --cookies-from-browser <nav>    para videos que piden iniciar sesion
   cli.ts inspect <carpeta> [--only 1,3]   laminas de los planos de clips.json
       --zoom x,y,w,h                  amplia una zona (0-1) para medir bordes, p. ej. 0,0.5,0.3,0.4
-  cli.ts render <carpeta> [--only 1,3]    genera los clips de clips.json`
+  cli.ts render <carpeta> [--only 1,3]    genera los clips de clips.json
+  cli.ts publish <carpeta> --only 1,3     muestra lo que se publicaria en TikTok, o el estado de lo enviado
+      --confirm                       publica de verdad
+      --draft                         envia borradores a la bandeja de TikTok
+      --account <usuario>             si hay varias cuentas conectadas`
 
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       out: { type: 'string' }, lang: { type: 'string' }, height: { type: 'string' }, only: { type: 'string' }, zoom: { type: 'string' },
+      account: { type: 'string' }, draft: { type: 'boolean' }, confirm: { type: 'boolean' },
       'cookies-from-browser': { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   })
   const [command, target] = positionals
   if (values.help || !command) return console.log(HELP)
   if (command === 'doctor') return doctor()
-  if (!['fetch', 'inspect', 'render'].includes(command) || !target) throw new Error(HELP)
+  if (!['fetch', 'inspect', 'render', 'publish'].includes(command) || !target) throw new Error(HELP)
 
   if (command === 'fetch') {
     const height = Number(values.height ?? 1080)
@@ -35,9 +40,15 @@ async function main() {
     const { folder, meta } = await fetchVideo(target, { out: values.out, lang: values.lang, height, cookies: values['cookies-from-browser'] })
     return console.log(`Listo: "${meta.title}"\nCarpeta: ${folder.dir}\nTranscripcion: ${folder.transcript}`)
   }
-  const { loadPlan } = await import('./plan.ts')
   const dir = path.resolve(target)
-  const plan = await loadPlan(dir, values.only?.split(',').map(Number), command === 'inspect')
+  const only = values.only?.split(',').map(Number)
+  if (command === 'publish') {
+    const { apiKey, zernio } = await import('./zernio.ts')
+    const { publish } = await import('./publish.ts')
+    return publish(dir, zernio(await apiKey()), { only, account: values.account, draft: values.draft, confirm: values.confirm })
+  }
+  const { loadPlan } = await import('./plan.ts')
+  const plan = await loadPlan(dir, only, command === 'inspect')
   if (command === 'inspect') return (await import('./inspect.ts')).inspect(plan, parseZoom(values.zoom))
   return (await import('./render.ts')).render(plan)
 }

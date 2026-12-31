@@ -33,6 +33,8 @@ export interface PlanInput {
 export interface ClipInput {
   format?: string
   title?: string
+  /** Texto y hashtags del post; solo lo usa `publish`. */
+  description?: string
   start: Time
   end: Time
   /** Mensaje del chat o voz sintetica que da contexto: nunca se corta. `false`: el clip no depende de ninguno. */

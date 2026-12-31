@@ -25,7 +25,8 @@ YouTube oculta las palabrotas y omite algunas voces; `fetch` las recupera transc
 ```
 viral-clips/<canal>-<titulo>-<id>/
 ├── clips/        clips finales: 01-titulo.mp4, 02-...
-├── clips.json    lo que escribes tu: momentos y encuadre
+├── clips.json    lo que escribes tu: momentos, encuadre y descripciones
+├── published.json  lo enviado a TikTok (lo escribe `publish`)
 └── work/         interno: transcript.txt, source.mp4, inspect/, review/
 ```
 
@@ -89,6 +90,7 @@ Empieza con los momentos; el encuadre se completa en el paso 4.
 - Todos los tiempos son segundos **del video original** (tambien vale `"15:56"`). El corte se ajusta solo a palabras completas.
 - `message`: tramo del mensaje que da contexto, de principio a fin. El clip se amplia solo para incluirlo y un `cut` que lo toque da error. Pon `false` si has comprobado que el clip no nace de ningun mensaje.
 - `title`: nombre del archivo y titulo para publicar; no aparece en el video. Escribelo con ortografia correcta, tildes incluidas, aunque este archivo no las use. Al video no se le agregan titulares ni carteles: solo subtitulos.
+- `description`: texto y hashtags del post. Se escribe al entregar (paso 7).
 - `replacements`: errores de la transcripcion automatica, palabra a palabra (`""` quita la palabra). Repasa nombres propios y tecnicismos: son lo que mas falla y lo que mas se nota.
 
 ## 4. Encuadrar
@@ -176,7 +178,26 @@ Corrige y repite con `--only`. Si cambias un titulo o quitas un clip, el archivo
 
 ## 7. Entregar
 
-Por cada clip: enlace al `.mp4`, duracion, por que puede funcionar (una frase) y una descripcion con 3-5 hashtags lista para pegar. No prometas viralidad. Si el video es de otra persona, recuerda en una linea que publicar los clips requiere su permiso y que las plataformas pueden limitar el contenido reutilizado.
+Por cada clip: su numero, enlace al `.mp4`, duracion, por que puede funcionar (una frase) y una descripcion con 3-5 hashtags lista para pegar. Guarda esa descripcion en el `description` del clip en `clips.json`: es la que usa `publish`. Termina preguntando cuales quiere publicar en TikTok. No prometas viralidad. Si el video es de otra persona, recuerda en una linea que publicar los clips requiere su permiso y que las plataformas pueden limitar el contenido reutilizado.
+
+## 8. Publicar en TikTok
+
+Solo si el usuario lo pide, y solo los clips que elija. **Nunca publiques por tu cuenta**: sale en su perfil a la vista de todos.
+
+```bash
+node SKILL/scripts/cli.ts publish <carpeta> --only 1,4,7             # vista previa: no envia nada
+node SKILL/scripts/cli.ts publish <carpeta> --only 1,4,7 --confirm   # publica
+```
+
+1. Ejecuta la vista previa y enseñale la cuenta de destino y la descripcion exacta de cada clip.
+2. Usa `--confirm` cuando haya elegido los clips **y** visto esas descripciones. "Sube el 1 y el 4" basta si ya las vio al entregar y no han cambiado; si cambias una, enseñala otra vez.
+3. Dale el enlace de cada post. TikTok tarda unos minutos en crearlo: repite la vista previa para verlo.
+
+- Un video sale siempre en publico. Con `--draft` llega a la bandeja de TikTok y el usuario lo termina en el movil; ahi pega la descripcion. TikTok admite 5 borradores pendientes.
+- Maximo 15 videos por cuenta cada 24 h. Zernio retiene los que sobran y los publica solo cuando hay hueco: si el usuario elige mas de 15, avisale antes.
+- `published.json` guarda lo enviado para no duplicarlo. No lo borres ni lo edites para forzar un envio sin que el usuario lo pida.
+- Si un envio queda en duda, repite el mismo comando: se retoma sin duplicar.
+- Si falta la clave, el usuario la crea en https://zernio.com/dashboard/api-keys y la guarda con el comando que imprime el error. No le pidas que la pegue en el chat.
 
 ## Problemas
 
