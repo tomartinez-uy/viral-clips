@@ -44,7 +44,7 @@ Un buen clip:
 
 **Ningun clip dura mas de 30 s**, descontando lo que se corta; `render` rechaza los que se pasan. No rellenes para llegar: si el momento se cuenta en 15 s, que dure 15. Si no cabe, en este orden: acerca `start` al conflicto, acerca `end` al remate, quita relleno del medio con `cut`, o elige otro momento. Nunca sacrifiques el mensaje que da contexto ni el remate.
 
-Apunta a 3-5 clips, salvo que el usuario pida otra cosa. Mejor tres buenos que cinco con relleno; si solo hay dos, entrega dos y dilo.
+**Cuantos:** todos los momentos que cumplan lo anterior, ni uno mas ni uno menos. La cantidad la decide el video, no una cifra fija: una charla corta puede dar dos y un directo de horas, treinta. Recorre la transcripcion entera, anota cada candidato y descarta los flojos y los que repiten la misma idea; no pares al reunir unos pocos ni rellenes para llegar a un numero. El maximo es 50 por video, y `inspect` y `render` rechazan mas: si hay mas candidatos buenos, quedate con los 50 mejores y dilo.
 
 ### Sin censura
 
@@ -98,7 +98,7 @@ node SKILL/scripts/cli.ts inspect <carpeta>                          # --only 1,
 node SKILL/scripts/cli.ts inspect <carpeta> --only 1 --zoom 0,0.5,0.3,0.4   # amplia una zona para medir bordes
 ```
 
-Muestra lo que se dice justo antes y despues de cada clip: **leelo** y, si ahi esta el mensaje o el remate, amplia el corte. Tambien muestra donde empieza cada plano (`from`) y crea laminas en `work/inspect/<numero>/` con reglas en los dos ejes. **Mira todas las laminas**, abriendo las de todos los clips a la vez en un mismo mensaje, y agrega `shots` a cada clip: una entrada por cambio de plano, con el `from` exacto que imprime `inspect` (redondearlo deja fotogramas mal encuadrados). Lo que pongas en el clip vale para todos sus planos; cada plano puede cambiarlo.
+Muestra lo que se dice justo antes y despues de cada clip: **leelo** y, si ahi esta el mensaje o el remate, amplia el corte. Tambien muestra donde empieza cada plano (`from`) y crea laminas en `work/inspect/<numero>/` con reglas en los dos ejes. **Mira todas las laminas**, abriendo las de varios clips a la vez en un mismo mensaje (por tandas de unos 10 clips si son muchos), y agrega `shots` a cada clip: una entrada por cambio de plano, con el `from` exacto que imprime `inspect` (redondearlo deja fotogramas mal encuadrados). Lo que pongas en el clip vale para todos sus planos; cada plano puede cambiarlo.
 
 | `layout` | Que hace | Cuando |
 |---|---|---|
@@ -162,9 +162,9 @@ No sobreedites: cada recurso debe señalar algo. Si no sabes que señala, quital
 node SKILL/scripts/cli.ts render <carpeta>      # --only 2 para repetir uno
 ```
 
-Los clips se generan en paralelo: escribe primero el encuadre y la edicion de todos y renderizalos con una sola orden, no de uno en uno. Al corregir, repite solo los que cambian.
+Los clips se generan en paralelo: escribe primero el encuadre y la edicion de todos y renderizalos con una sola orden, no de uno en uno. Con muchos clips tarda: ejecutalo en segundo plano. Al corregir, repite solo los que cambian.
 
-Abre la lamina `work/review/<numero>.jpg` de cada clip antes de entregar (todas en un mismo mensaje). El marco rojo es la zona segura y no aparece en el video. Comprueba:
+Abre la lamina `work/review/<numero>.jpg` de cada clip antes de entregar, sin saltarte ninguna (varias en un mismo mensaje, por tandas si son muchas). El marco rojo es la zona segura y no aparece en el video. Comprueba:
 
 1. En `reaction`, la persona se ve en **todos** los fotogramas, salvo mientras se muestra el mensaje. Si `render` avisa de que `cam` cambia de golpe, mira ese instante con `inspect`: puede ser un corte de edicion inofensivo o que la camara se movio o desaparecio.
 2. Los subtitulos no tapan caras, manos en accion, texto ni lo que se comenta.

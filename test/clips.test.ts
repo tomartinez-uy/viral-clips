@@ -7,7 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { groupWords, heatPeaks, parseJson3, snap } from '../scripts/transcript.ts'
 import { pickTrack } from '../scripts/fetch.ts'
-import { normalizeClip, replaceWord } from '../scripts/plan.ts'
+import { loadPlan, MAX_CLIPS, normalizeClip, replaceWord } from '../scripts/plan.ts'
 import { captionFrames, displayText } from '../scripts/draw.ts'
 import { CAPTION_HEIGHT, captionCenter, layoutFilters, MAX_SECONDS, SAFE, splitGeometry, timeline, visibleWords } from '../scripts/layout.ts'
 import { deadPauses, editClip, longestStill, parseSilences, subtract } from '../scripts/edit.ts'
@@ -79,6 +79,19 @@ test('normalizeClip valida la entrada', () => {
   assert.throws(() => normalizeClip({ start: 12, end: 15, layout: 'zoom' }, 0, video, plan), /layout/)
   assert.throws(() => normalizeClip({ start: 12, end: 15 }, 0, video, {}), /format/)
   assert.throws(() => normalizeClip({ start: 12, end: 15, layout: 'split', cam: { ...cam, x: 0.9 } }, 0, video, plan), /cam debe ser/)
+})
+
+test('loadPlan admite hasta 50 clips y rechaza mas, tambien con --only', async () => {
+  const f = folder(await mkdtemp(path.join(tmpdir(), 'clips-')))
+  await mkdir(f.work)
+  await writeFile(f.video, JSON.stringify(video))
+  const save = (length: number) => writeFile(f.plan, JSON.stringify({ format: 'standard', clips: Array.from({ length }, () => ({ start: 12, end: 15 })) }))
+  assert.equal(MAX_CLIPS, 50)
+  await save(50)
+  assert.equal((await loadPlan(f.dir)).clips.length, 50)
+  await save(51)
+  await assert.rejects(loadPlan(f.dir), /51 clips y el maximo es 50/)
+  await assert.rejects(loadPlan(f.dir, [1], true), /maximo es 50/)
 })
 
 test('los subtitulos no pueden salir de la zona segura', () => {
