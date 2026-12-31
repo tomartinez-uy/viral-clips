@@ -69,6 +69,7 @@ Los subtitulos se dibujan en Node y ffmpeg solo los superpone, asi que no hace f
 ## Limites
 
 - Ningun clip supera los 30 s (`MAX_SECONDS`); `render` rechaza los que se pasan, sin recortarlos por su cuenta.
+- Salen tantos clips como momentos buenos tenga el video, con un maximo de 50 (`MAX_CLIPS` en `scripts/plan.ts`).
 - El video necesita subtitulos en YouTube, automaticos o manuales; la transcripcion local solo los completa.
 - Con subtitulos manuales el resaltado de cada palabra es aproximado.
 - Publica solo videos tuyos o con permiso de su autor.

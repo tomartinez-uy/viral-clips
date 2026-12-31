@@ -5,6 +5,9 @@ import type { Clip, ClipInput, Format, Plan, PlanInput, Punch, Rect, Shot, ShotI
 import { CAPTION_RANGE, HEIGHT } from './layout.ts'
 import { snap } from './transcript.ts'
 
+/** Maximo de clips por video. */
+export const MAX_CLIPS = 50
+
 const PUNCH_SCALE = 1.15
 const PUNCH_RANGE = [1.05, 1.3]
 
@@ -22,6 +25,7 @@ export async function loadPlan(dir: string, only?: number[], draft = false): Pro
     throw new Error(`Falta clips.json en ${dir}.`)
   })) as PlanInput
   if (!Array.isArray(plan.clips) || !plan.clips.length) throw new Error('clips.json necesita una lista "clips" con al menos un clip.')
+  if (plan.clips.length > MAX_CLIPS) throw new Error(`clips.json tiene ${plan.clips.length} clips y el maximo es ${MAX_CLIPS}. Quedate con los mejores.`)
   const clips = plan.clips.map((clip, i) => normalizeClip(draft ? { ...clip, shots: [{ layout: 'crop', focusX: 0.5, captionY: 0.5 }] } : clip, i, video, plan))
   const selected = only ? clips.filter((c) => only.includes(c.number)) : clips
   if (!selected.length) throw new Error(`--only no coincide con ningun clip (hay ${clips.length}).`)
