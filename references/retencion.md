@@ -1,4 +1,4 @@
-# Retencion en video corto: referencia para decidir la edicion (clips <=30 s)
+# Retencion en video corto: referencia para decidir la edicion
 
 Fecha de verificacion: 2026-12-30. Tipos: [oficial] pagina de la plataforma, [prensa], [blog] interes comercial.
 

@@ -7,7 +7,7 @@ import type { Clip, MediaInfo, Plan, Span } from './types.ts'
 import { recordRendered } from './folder.ts'
 import { captionFrames, STRIP } from './draw.ts'
 import { sceneCuts } from './inspect.ts'
-import { audioFilters, captionCenter, cropRect, layoutFilters, MAX_SECONDS, SAFE, stepExpr, timeline, visibleWords, WIDTH, type Segment } from './layout.ts'
+import { audioFilters, captionCenter, cropRect, layoutFilters, SAFE, stepExpr, timeline, visibleWords, WIDTH, type Segment } from './layout.ts'
 import { editClip, longestStill, silences } from './edit.ts'
 import { cutSpans } from './plan.ts'
 import { pool, probe, run } from './util.ts'
@@ -19,14 +19,12 @@ const JOBS = Math.min(4, Math.max(1, Math.floor(availableParallelism() / 3)))
 export async function render({ clips, style, video, folder, numbers }: Plan): Promise<void> {
   const { source, clips: outDir, review: reviewDir } = folder
   const info = await probe(source)
-  // La edicion de todos los clips se calcula antes de codificar ninguno: si uno se pasa de MAX_SECONDS no se genera nada.
+  // La edicion de todos los clips se calcula antes de codificar ninguno: si una falla no se genera nada.
   const jobs = await pool(clips, JOBS, async (clip) => {
     const quiet = info.hasAudio && clip.pauses ? await silences(source, clip) : []
     const edit = editClip(clip, quiet)
     return { original: clip, ...edit, ...timeline(info, edit.clip) }
   })
-  const over = jobs.filter((j) => j.seconds > MAX_SECONDS + 0.001)
-  if (over.length) throw new Error(tooLong(over))
   await mkdir(outDir, { recursive: true })
   await mkdir(reviewDir, { recursive: true })
   let recorded = Promise.resolve()
@@ -67,15 +65,6 @@ export async function render({ clips, style, video, folder, numbers }: Plan): Pr
     ].join('\n'))
   })
   console.log(`\n${clips.length} clip(s) de "${video.title}" en ${outDir}`)
-}
-
-/** Un solo error con todos los clips que se pasan; no se recorta nada solo porque se perderia el remate. */
-export function tooLong(over: { original: Clip; seconds: number }[]): string {
-  return [
-    `Los clips no pueden pasar de ${MAX_SECONDS}s (tras cut y pausas recortadas). No se ha generado nada:`,
-    ...over.map(({ original: clip, seconds }) => `  Clip ${clip.number} "${clip.title}": ${seconds.toFixed(1)}s, sobran ${(seconds - MAX_SECONDS).toFixed(1)}s`),
-    'Arreglalo sin perder el remate: acerca "start" y "end" al remate, quita relleno con "cut", o elige otro momento. render no recorta por su cuenta.',
-  ].join('\n')
 }
 
 const textIn = (clip: Clip, { start, end }: Span) => clip.words.filter((w) => w.start >= start - 0.01 && w.start < end).map((w) => w.text).join(' ') || '(sin palabras)'

@@ -2,8 +2,6 @@ import type { Clip, MediaInfo, Rect, VisibleShot, Word } from './types.ts'
 
 export const WIDTH = 1080
 export const HEIGHT = 1920
-/** Duracion maxima del clip final: tras `cut` y pausas recortadas. */
-export const MAX_SECONDS = 30
 
 /**
  * Margenes que tapa la interfaz, tomando el mas estricto de cada lado entre Reels, Shorts y TikTok.
@@ -49,7 +47,7 @@ export function captionCenter(info: Source, shot: VisibleShot): number {
 export interface Segment { shot: VisibleShot; start: number; end: number; at: number }
 
 /** Coloca en el clip final los planos visibles, saltando los `cut`. */
-export function timeline(info: Pick<Source, 'fps'>, clip: Pick<Clip, 'start' | 'end' | 'shots'>): { segments: Segment[]; duration: number; seconds: number } {
+export function timeline(info: Pick<Source, 'fps'>, clip: Pick<Clip, 'start' | 'end' | 'shots'>): { segments: Segment[]; duration: number } {
   // Medio fotograma de margen para que el corte caiga justo en el cambio de plano.
   const starts = clip.shots.map((s, i) => (i === 0 ? 0 : Math.max(0, s.from - clip.start - 0.5 / info.fps)))
   const main = clip.shots.flatMap((shot, i) => (shot.layout === 'cut' ? [] : [{ shot, start: starts[i], end: starts[i + 1] ?? clip.end - clip.start }]))
@@ -63,10 +61,7 @@ export function timeline(info: Pick<Source, 'fps'>, clip: Pick<Clip, 'start' | '
     at += frames / info.fps
     return [placed]
   })
-  const seconds = segments.reduce((n, s) => n + s.end - s.start, 0)
-  // Un clip de justo MAX_SECONDS no puede pasarse por redondear a fotogramas (29.97 fps).
-  const duration = seconds <= MAX_SECONDS + 0.001 ? Math.min(at, Math.floor(MAX_SECONDS * info.fps + 1e-6) / info.fps) : at
-  return { segments, duration, seconds }
+  return { segments, duration: at }
 }
 
 /** Pasa las palabras al tiempo del clip final y descarta las que caen en un tramo eliminado. */
