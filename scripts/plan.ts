@@ -32,6 +32,9 @@ export async function loadPlan(dir: string, only?: number[], draft = false): Pro
   return { video, clips: selected, style: plan.style ?? {}, folder: f, numbers: clips.map((c) => c.number) }
 }
 
+/** Nombre del archivo de un clip, sin extension. */
+export const clipName = (number: number, title: string) => `${String(number).padStart(2, '0')}-${slugify(title)}`
+
 export function normalizeClip(
   clip: ClipInput, i: number, video: Pick<Video, 'words' | 'duration'>, plan: Omit<PlanInput, 'clips'>,
 ): Clip {
@@ -62,7 +65,7 @@ export function normalizeClip(
   const title = clip.title ?? `Clip ${number}`
   return {
     ...cut, number, id, title, shots, message, keep, punch, pauses: clip.pauses !== false,
-    name: `${id}-${slugify(title)}`,
+    name: clipName(number, title),
     // Reemplazar por "" sirve para quitar una palabra que la transcripcion invento.
     words: cut.words.map((w) => ({ ...w, text: replaceWord(w.text, plan.replacements) })).filter((w) => /[\p{L}\p{N}*]/u.test(w.text)),
   }

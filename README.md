@@ -35,12 +35,32 @@ node scripts/cli.ts inspect <carpeta>    # laminas para elegir el encuadre
 node scripts/cli.ts render <carpeta>     # clips en <carpeta>/clips/
 ```
 
+## Publicar en TikTok
+
+Usa [Zernio](https://zernio.com), porque la API de TikTok solo deja publicar en privado a las apps sin auditar.
+Conecta alli tu cuenta de TikTok, crea una clave de API y guardala en el llavero de macOS (la pide sin mostrarla):
+
+```sh
+security add-generic-password -U -a viral-clips -s zernio-api-key -w
+```
+
+Tambien vale la variable `ZERNIO_API_KEY`. Despues, con una `description` en cada clip de `clips.json`:
+
+```sh
+node scripts/cli.ts publish <carpeta> --only 1,4             # vista previa: no envia nada
+node scripts/cli.ts publish <carpeta> --only 1,4 --confirm   # publica en el perfil, en publico
+node scripts/cli.ts publish <carpeta> --only 1,4 --draft --confirm   # borrador en la bandeja de TikTok
+```
+
+`published.json` recuerda lo enviado para no publicar dos veces el mismo clip.
+
 ## Carpetas
 
 ```
 viral-clips/<canal>-<titulo>-<id>/
 ├── clips/          clips finales, listos para publicar
-├── clips.json      momentos y encuadre elegidos
+├── clips.json      momentos, encuadre y descripciones
+├── published.json  lo enviado a TikTok
 └── work/           archivos internos
     ├── source.mp4        video original (lo que mas ocupa)
     ├── transcript.txt    transcripcion legible
@@ -72,4 +92,5 @@ Los subtitulos se dibujan en Node y ffmpeg solo los superpone, asi que no hace f
 - Salen tantos clips como momentos buenos tenga el video, con un maximo de 50 (`MAX_CLIPS` en `scripts/plan.ts`).
 - El video necesita subtitulos en YouTube, automaticos o manuales; la transcripcion local solo los completa.
 - Con subtitulos manuales el resaltado de cada palabra es aproximado.
+- TikTok: 15 videos por cuenta cada 24 h; Zernio retiene los que sobran y los publica despues.
 - Publica solo videos tuyos o con permiso de su autor.
