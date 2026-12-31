@@ -1,6 +1,6 @@
 ---
 name: viral-clips
-description: Convierte un video de YouTube en clips verticales 9:16 de hasta 30 segundos con subtitulos animados palabra por palabra, listos para TikTok, Reels y Shorts. Usala siempre que el usuario pase un enlace de YouTube y quiera clips, shorts, reels, momentos virales, highlights o "los mejores trozos", o pida recortar, trocear, reutilizar o subtitular un video largo (charla, podcast, entrevista) para redes, aunque no diga "viral". Tambien con peticiones en ingles, como "make shorts from this video".
+description: Convierte un video de YouTube en clips verticales 9:16 con subtitulos animados palabra por palabra, listos para TikTok, Reels y Shorts. Usala siempre que el usuario pase un enlace de YouTube y quiera clips, shorts, reels, momentos virales, highlights o "los mejores trozos", o pida recortar, trocear, reutilizar o subtitular un video largo (charla, podcast, entrevista) para redes, aunque no diga "viral". Tambien con peticiones en ingles, como "make shorts from this video".
 ---
 
 # Clips virales desde YouTube
@@ -43,7 +43,7 @@ Un buen clip:
 - **Tiene remate.** Acaba justo despues de la conclusion, la risa o el dato; lo que siga resta.
 - **Provoca algo:** sorpresa, risa, polemica, indignacion, utilidad inmediata o emocion.
 
-**Ningun clip dura mas de 30 s**, descontando lo que se corta; `render` rechaza los que se pasan. No rellenes para llegar: si el momento se cuenta en 15 s, que dure 15. Si no cabe, en este orden: acerca `start` al conflicto, acerca `end` al remate, quita relleno del medio con `cut`, o elige otro momento. Nunca sacrifiques el mensaje que da contexto ni el remate.
+**La duracion la decide el momento**, sin maximo: si se cuenta en 15 s, que dure 15; si necesita 90, que dure 90. No rellenes ni lo comprimas para llegar a una cifra. Si se hace lento, acerca `start` al conflicto, acerca `end` al remate o quita relleno del medio con `cut`. Nunca sacrifiques el mensaje que da contexto ni el remate.
 
 **Cuantos:** todos los momentos que cumplan lo anterior, ni uno mas ni uno menos. La cantidad la decide el video, no una cifra fija: una charla corta puede dar dos y un directo de horas, treinta. Recorre la transcripcion entera, anota cada candidato y descarta los flojos y los que repiten la misma idea; no pares al reunir unos pocos ni rellenes para llegar a un numero. El maximo es 50 por video, y `inspect` y `render` rechazan mas: si hay mas candidatos buenos, quedate con los 50 mejores y dilo.
 
@@ -60,7 +60,7 @@ El usuario decide que es sensible, no tu. Busca lo que genera reaccion, y eso in
 
 En streams, muchos momentos nacen de un mensaje: el streamer lo lee del chat, lo lee una voz sintetica (donaciones, TTS) o solo se ve en pantalla. Sin el, la reaccion no se entiende. **Esa parte nunca se corta.**
 
-- Antes de fijar `start`, lee los 30 s anteriores y busca de donde sale el tema: "dice…", "pone…", "me preguntan…", un saludo con nombre de usuario, o una frase que no suena a la persona. El clip empieza en ese mensaje, aunque el gancho tarde unos segundos. Si el mensaje y su reaccion no caben en 30 s, elige otro momento.
+- Antes de fijar `start`, lee los 30 s anteriores y busca de donde sale el tema: "dice…", "pone…", "me preguntan…", un saludo con nombre de usuario, o una frase que no suena a la persona. El clip empieza en ese mensaje, aunque el gancho tarde unos segundos.
 - Si llega otro mensaje a mitad del clip y la persona le responde, tampoco lo cortes.
 - Declaralo en el clip con `message` (paso 3).
 

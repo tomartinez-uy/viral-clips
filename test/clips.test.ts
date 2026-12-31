@@ -9,10 +9,9 @@ import { groupWords, heatPeaks, parseJson3, snap } from '../scripts/transcript.t
 import { pickTrack } from '../scripts/fetch.ts'
 import { loadPlan, MAX_CLIPS, normalizeClip, replaceWord } from '../scripts/plan.ts'
 import { captionFrames, displayText } from '../scripts/draw.ts'
-import { CAPTION_HEIGHT, captionCenter, layoutFilters, MAX_SECONDS, SAFE, splitGeometry, timeline, visibleWords } from '../scripts/layout.ts'
+import { CAPTION_HEIGHT, captionCenter, layoutFilters, SAFE, splitGeometry, timeline, visibleWords } from '../scripts/layout.ts'
 import { deadPauses, editClip, longestStill, parseSilences, subtract } from '../scripts/edit.ts'
-import { tooLong } from '../scripts/render.ts'
-import { context, pickCuts, tooLong as inspectWarning } from '../scripts/inspect.ts'
+import { context, pickCuts } from '../scripts/inspect.ts'
 import type { Shot, VisibleShot } from '../scripts/types.ts'
 import { pool, slugify, toSeconds } from '../scripts/util.ts'
 import { mergeWords, parseWhisper } from '../scripts/whisper.ts'
@@ -290,25 +289,13 @@ const standard = { format: 'standard' }
 const clipOf = (extra: object, plan: object = standard) => normalizeClip({ start: 10, end: 25, ...extra }, 0, long, plan)
 const info60 = { width: 1920, height: 1080, fps: 60, fpsArg: '60/1' }
 
-test('limite duro: cuenta la duracion final, con cut, y el error lista cada clip', () => {
+test('duracion: sin maximo, y un cut la baja', () => {
   const crop = { layout: 'crop' as const, captionY: 0.5, pan: false, focusX: 0.5 }
   const make = (end: number, shots: Shot[] = [{ from: 0, ...crop }]) => timeline({ fps: 60 }, { start: 0, end, shots })
   assert.equal(make(30).duration, 30)
-  assert.ok(make(30).seconds <= MAX_SECONDS)
-  assert.ok(make(30.5).seconds > MAX_SECONDS)
+  assert.equal(make(95).duration, 95)
   // Un cut baja la duracion final.
-  assert.equal(make(35, [{ from: 0, ...crop }, { from: 10, layout: 'cut' }, { from: 15, ...crop }]).seconds, 30)
-  // A 29.97 fps un clip de justo 30 s no redondea por encima de 30.
-  const ntsc = timeline({ fps: 30000 / 1001 }, { start: 0, end: 30, shots: [{ from: 0, ...crop }] })
-  assert.ok(ntsc.duration <= 30 && ntsc.duration > 29.9)
-  const clip = clipOf({})
-  const text = tooLong([{ original: { ...clip, number: 2, title: 'largo' }, seconds: 38.8 }, { original: { ...clip, number: 4, title: 'otro' }, seconds: 31 }])
-  assert.match(text, /Clip 2 "largo": 38\.8s, sobran 8\.8s/)
-  assert.match(text, /Clip 4 "otro": 31\.0s, sobran 1\.0s/)
-  assert.match(text, /No se ha generado nada/)
-  assert.match(text, /"cut"/)
-  assert.match(inspectWarning({ start: 10, end: 42 }) ?? '', /dura 32\.0s.*sobran 2\.0s/)
-  assert.equal(inspectWarning({ start: 10, end: 40 }), undefined)
+  assert.equal(make(35, [{ from: 0, ...crop }, { from: 10, layout: 'cut' }, { from: 15, ...crop }]).duration, 30)
 })
 
 test('pausas: solo silencio real sin palabras, con margen y restos de al menos 0.7 s', () => {
